@@ -48,18 +48,48 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 )
 
             # Per-tool scope enforcement
-            # (scope checking logic goes here)
+            if request.method == "POST":
+                body = await request.body()
+                try:
+                    rpc = json.loads(body)
+                    if rpc.get("method") == "tools/call":
+                        tool_name = rpc.get("params", {}).get("name", "")
+                        required_scope = f"tools:{tool_name}"
+                        granted = claims.get("scope", "").split()
+                        if required_scope not in granted:
+                            return JSONResponse(
+                                status_code=403,
+                                content={
+                                    "detail": f"Scope '{required_scope}' not "
+                                              f"granted. Your scopes: {granted}"
+                                }
+                            )
+                except (json.JSONDecodeError, KeyError):
+                    pass
 
         return await call_next(request)
 
 
 # 4) Register the middleware
+app.add_middleware(AuthMiddleware)
 
 
 # 5) Secure tools
 @mcp.tool(description="Add two numbers")
 async def add(a: int, b: int) -> int:
     return a + b
+
+
+@mcp.tool(description="Multiply two numbers")
+async def multiply(a: int, b: int) -> int:
+    return a * b
+
+
+@mcp.tool(description="Divide two numbers")
+async def divide(a: int, b: int) -> float:
+    if b == 0:
+        return float("inf")
+    return a / b
 
 
 # 6) Run
